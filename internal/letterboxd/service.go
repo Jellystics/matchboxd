@@ -146,7 +146,7 @@ func (c *Client) lists(ctx context.Context, user string) (lists []ListRef, compl
 
 func (c *Client) listsPage(ctx context.Context, base string, n int) (listsPage, error) {
 	path := pagePath(base, n)
-	return c.listPages.GetOrLoad(path, func() (listsPage, error) {
+	return c.listPages.GetOrLoad(ctx, path, func(ctx context.Context) (listsPage, error) {
 		body, err := c.f.get(ctx, path, c.f.referer(base, n))
 		if err != nil {
 			return listsPage{}, err
@@ -217,7 +217,7 @@ func (c *Client) Films(ctx context.Context, user, sourceID string) ([]FilmRef, e
 
 func (c *Client) gridPage(ctx context.Context, base string, n int) (filmPage, error) {
 	path := pagePath(base, n)
-	return c.gridPages.GetOrLoad(path, func() (filmPage, error) {
+	return c.gridPages.GetOrLoad(ctx, path, func(ctx context.Context) (filmPage, error) {
 		body, err := c.f.get(ctx, path, c.f.referer(base, n))
 		if err != nil {
 			return filmPage{}, err
@@ -231,7 +231,7 @@ func (c *Client) Film(ctx context.Context, slug string) (Film, error) {
 	if !slugRe.MatchString(slug) {
 		return Film{}, ErrNotFound
 	}
-	return c.films.GetOrLoad(slug, func() (Film, error) {
+	return c.films.GetOrLoad(ctx, slug, func(ctx context.Context) (Film, error) {
 		body, err := c.f.get(ctx, "/film/"+slug+"/", c.f.homepage())
 		if err != nil {
 			return Film{}, err
