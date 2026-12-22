@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -65,9 +66,13 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("matchboxd listening on http://localhost:%s", *port)
-	// Not log.Fatal: the deferred lb.Close() still has to save the session.
-	if err := serve(ctx, httpSrv, ln, shutdownTimeout); err != nil {
-		log.Printf("http server: %v", err)
+	err = serve(ctx, httpSrv, ln, shutdownTimeout)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		log.Printf("shutdown: requests still running after %s were cut", shutdownTimeout)
+	case err != nil:
+		lb.Close() // log.Fatal skips the deferred call, and the session must be saved
+		log.Fatal(err)
 	}
 }
 
