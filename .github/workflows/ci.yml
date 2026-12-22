@@ -30,6 +30,8 @@ jobs:
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go vet ./...
       - run: go test -race ./...
+      - name: Frontend tests
+        run: node --test web/app.test.js
 
   docker:
     name: Docker image

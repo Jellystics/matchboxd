@@ -24,10 +24,11 @@ tasks:
       - ./app
 
   test:
-    desc: Vet and run the unit tests
+    desc: Vet and run the unit tests (Go and frontend)
     cmds:
       - go vet ./...
       - go test ./...
+      - node --test web/app.test.js
 
   test:live:
     desc: Run the tests against the real letterboxd.com

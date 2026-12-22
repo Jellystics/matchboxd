@@ -186,8 +186,13 @@
       throw new ApiError("network", "", 0);
     }
     let body = null;
-    try { body = await res.json(); } catch { /* non-JSON */ }
-    if (!res.ok) {
+    try {
+      body = await res.json();
+    } catch (err) {
+      if (err.name === "AbortError") throw err;
+      /* otherwise not JSON: handled below */
+    }
+    if (!res.ok || !body) {
       throw new ApiError((body && body.code) || "unknown", body && body.user, res.status, body && body.error);
     }
     return body;
@@ -255,14 +260,16 @@
       return refresh();
     }
 
-    side.ctrl = new AbortController();
+    const ctrl = new AbortController();
+    side.ctrl = ctrl;
     side.loading = true;
     side.panel.classList.add("loading");
     resetSelect(side, "searching");
     setMsg(side, null);
     refresh();
     try {
-      const data = await api(`/api/sources?user=${encodeURIComponent(user)}`, { signal: side.ctrl.signal });
+      const data = await api(`/api/sources?user=${encodeURIComponent(user)}`, { signal: ctrl.signal });
+      if (ctrl.signal.aborted) return;
       side.sources = data.sources;
       renderOptions(side);
       if (preferred && data.sources.some((s) => s.id === preferred)) side.select.value = preferred;
@@ -271,14 +278,17 @@
       else setMsg(side, () => (nLists ? t("listsFound", nLists) : t("noLists")), "ok");
       saveStore();
     } catch (err) {
-      if (err.name === "AbortError") return;
+      if (ctrl.signal.aborted) return; // superseded by a newer input
       side.user = null; // allow retrying the same name
       resetSelect(side, "unavailable");
       setMsg(side, () => errorText(err), "error");
     } finally {
-      side.loading = false;
-      side.panel.classList.remove("loading");
-      refresh();
+      // A superseded request must not touch the state of the one replacing it.
+      if (side.ctrl === ctrl) {
+        side.loading = false;
+        side.panel.classList.remove("loading");
+        refresh();
+      }
     }
   }
 
