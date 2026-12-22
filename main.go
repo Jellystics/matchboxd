@@ -4,10 +4,10 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -53,24 +53,46 @@ func main() {
 	srv := server.New(lb, om, web.FS)
 
 	httpSrv := &http.Server{
-		Addr:              ":" + *port,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go func() {
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		httpSrv.Shutdown(shutdownCtx)
-	}()
 
-	log.Printf("matchboxd listening on http://localhost:%s", *port)
-	if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	ln, err := net.Listen("tcp", ":"+*port)
+	if err != nil {
 		log.Fatal(err)
 	}
+	log.Printf("matchboxd listening on http://localhost:%s", *port)
+	// Not log.Fatal: the deferred lb.Close() still has to save the session.
+	if err := serve(ctx, httpSrv, ln, shutdownTimeout); err != nil {
+		log.Printf("http server: %v", err)
+	}
+}
+
+// shutdownTimeout is how long in-flight requests get to finish on shutdown.
+const shutdownTimeout = 5 * time.Second
+
+// serve runs srv on ln until ctx is done, then returns once the in-flight
+// requests have finished, or after drain.
+func serve(ctx context.Context, srv *http.Server, ln net.Listener, drain time.Duration) error {
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ln) }()
+
+	select {
+	case err := <-served:
+		return err
+	case <-ctx.Done():
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), drain)
+	defer cancel()
+	// Serve returns as soon as Shutdown starts: only Shutdown itself tells
+	// when the requests are done.
+	err := srv.Shutdown(shutdownCtx)
+	<-served
+	return err
 }
 
 // defaultSessionFile returns where the cookie jar is stored between runs:
