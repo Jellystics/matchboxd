@@ -53,10 +53,7 @@ func main() {
 	defer lb.Close()
 	srv := server.New(lb, om, web.FS)
 
-	httpSrv := &http.Server{
-		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	httpSrv := newHTTPServer(srv.Handler())
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -73,6 +70,18 @@ func main() {
 	case err != nil:
 		lb.Close() // log.Fatal skips the deferred call, and the session must be saved
 		log.Fatal(err)
+	}
+}
+
+// newHTTPServer bounds how long a client can take to send a request, or keep
+// an idle connection open. There is no WriteTimeout: drawing a film from large
+// sources can take up to the handler's own 90s deadline.
+func newHTTPServer(h http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 }
 

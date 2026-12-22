@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -87,5 +88,45 @@ func TestServe_GivesUpAfterTheDrainTimeout(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("serve did not give up")
+	}
+}
+
+// Slow or idle clients must not hold connections forever.
+func TestNewHTTPServer_BoundsClients(t *testing.T) {
+	srv := newHTTPServer(http.NotFoundHandler())
+	if srv.ReadHeaderTimeout <= 0 || srv.ReadTimeout <= 0 || srv.IdleTimeout <= 0 {
+		t.Errorf("read header %v, read %v, idle %v: all must be set", srv.ReadHeaderTimeout, srv.ReadTimeout, srv.IdleTimeout)
+	}
+	if srv.WriteTimeout != 0 && srv.WriteTimeout <= 90*time.Second {
+		t.Errorf("WriteTimeout %v would cut a slow draw", srv.WriteTimeout)
+	}
+}
+
+// ReadTimeout is about receiving the request: a longer handler is not cut.
+func TestNewHTTPServer_ReadTimeoutDoesNotCutSlowHandlers(t *testing.T) {
+	srv := newHTTPServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.ReadAll(r.Body)
+		select {
+		case <-time.After(300 * time.Millisecond):
+			w.Write([]byte("done"))
+		case <-r.Context().Done():
+			t.Error("request context cancelled")
+		}
+	}))
+	srv.ReadTimeout = 100 * time.Millisecond
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go srv.Serve(ln)
+	defer srv.Close()
+
+	resp, err := http.Post("http://"+ln.Addr().String(), "application/json", strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if body, _ := io.ReadAll(resp.Body); string(body) != "done" {
+		t.Errorf("got %q, want done", body)
 	}
 }
