@@ -100,6 +100,7 @@ A tag with a suffix (`v1.2.3-rc.1`) produces a pre-release. `v0.x` releases don'
 
 ```sh
 go test ./...
+node --test web/app.test.js   # frontend (Node ≥ 20, provided by the flake)
 ```
 
 The HTML parsing unit tests use real Letterboxd pages saved in `internal/letterboxd/testdata/`.
