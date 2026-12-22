@@ -152,7 +152,12 @@ func (c *Client) listsPage(ctx context.Context, base string, n int) (listsPage, 
 		if err != nil {
 			return listsPage{}, err
 		}
-		return parseListsPage(body)
+		p, err := parseListsPage(body)
+		// A paginated index cannot start with an empty page.
+		if err == nil && n == 1 && len(p.Lists) == 0 && p.LastPage > 1 {
+			return listsPage{}, errUnrecognised
+		}
+		return p, err
 	})
 }
 
@@ -223,7 +228,13 @@ func (c *Client) gridPage(ctx context.Context, base string, n int) (filmPage, er
 		if err != nil {
 			return filmPage{}, err
 		}
-		return parseFilmGrid(body)
+		p, err := parseFilmGrid(body)
+		// A source with several pages, or which announces films, cannot start
+		// with an empty page: the films are there but we no longer see them.
+		if err == nil && n == 1 && len(p.Films) == 0 && !p.Private && (p.LastPage > 1 || p.Total > 0) {
+			return filmPage{}, errUnrecognised
+		}
+		return p, err
 	})
 }
 

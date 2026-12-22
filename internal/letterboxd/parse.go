@@ -3,6 +3,7 @@ package letterboxd
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -62,6 +63,16 @@ var (
 	digitsRe   = regexp.MustCompile(`[\d,]+`)
 )
 
+// errUnrecognised: a successful answer that is not a page we know how to read
+// (maintenance notice, new markup). It must not pass for an empty source.
+var errUnrecognised = fmt.Errorf("%w: unrecognised page", ErrUpstream)
+
+// isMemberPage reports whether doc is one of the pages of a member
+// (watchlist, films, lists...), including an empty one.
+func isMemberPage(doc *goquery.Document) bool {
+	return doc.Find("body.screen-member-child-page, body.list-page, body[data-owner], .profile-navigation").Length() > 0
+}
+
 // parseFilmGrid extracts the films and pagination info from a grid page
 // (watchlist, watched films, liked films or a custom list).
 func parseFilmGrid(body []byte) (filmPage, error) {
@@ -90,6 +101,9 @@ func parseFilmGrid(body []byte) (filmPage, error) {
 	if len(p.Films) == 0 && !hasGrid {
 		p.Private = looksPrivate(doc)
 	}
+	if len(p.Films) == 0 && !p.Private && !hasGrid && !isMemberPage(doc) {
+		return filmPage{}, errUnrecognised
+	}
 	return p, nil
 }
 
@@ -115,6 +129,9 @@ func parseListsPage(body []byte) (listsPage, error) {
 		p.Lists = append(p.Lists, l)
 	})
 	p.LastPage = lastPage(doc)
+	if len(p.Lists) == 0 && !isMemberPage(doc) {
+		return listsPage{}, errUnrecognised
+	}
 	return p, nil
 }
 
@@ -157,6 +174,9 @@ func parseFilm(slug string, body []byte) (Film, error) {
 	f.Title = ld.Name
 	if f.Title == "" {
 		f.Title = strings.TrimSpace(doc.Find("h1.primaryname .name, h1.headline-1").First().Text())
+	}
+	if f.Title == "" {
+		return Film{}, errUnrecognised
 	}
 	f.Poster = ld.Image
 	f.Synopsis = strings.TrimSpace(ld.Description)
