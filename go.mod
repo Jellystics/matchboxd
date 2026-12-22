@@ -2,6 +2,8 @@ module github.com/Jellystics/matchboxd
 
 go 1.27
 
+toolchain go1.27.5
+
 require (
 	github.com/PuerkitoBio/goquery v1.14.0
 	github.com/bogdanfinn/fhttp v0.7.3
