@@ -69,6 +69,12 @@ func (c *Client) Rating(ctx context.Context, imdbID string) (*Rating, error) {
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
+		// *url.Error quotes the whole request URL, API key included, and this
+		// error ends up in the logs: keep the cause only.
+		var uerr *url.Error
+		if errors.As(err, &uerr) {
+			err = uerr.Err
+		}
 		return nil, fmt.Errorf("omdb: %w", err)
 	}
 	defer resp.Body.Close()
