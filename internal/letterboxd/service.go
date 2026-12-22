@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -247,9 +248,14 @@ func pagePath(base string, n int) string {
 	return fmt.Sprintf("%spage/%d/", base, n)
 }
 
-// forEachPage calls fn for pages 2..last concurrently. The global request
-// semaphore in the fetcher keeps the actual concurrency reasonable. The first
-// error cancels the remaining requests.
+// pageWorkers is how many pages of one source are requested at a time. It is
+// lower than maxConcurrent so that one big account cannot queue hundreds of
+// requests on the fetcher's semaphore and starve the other visitors.
+const pageWorkers = maxConcurrent - 1
+
+// forEachPage calls fn for pages 2..last, pageWorkers at a time. The first
+// error cancels the remaining requests. It returns nil only if every page was
+// handled.
 func forEachPage(ctx context.Context, last int, fn func(context.Context, int) error) error {
 	if last < 2 {
 		return nil
@@ -260,15 +266,26 @@ func forEachPage(ctx context.Context, last int, fn func(context.Context, int) er
 		wg       sync.WaitGroup
 		once     sync.Once
 		firstErr error
+		next     atomic.Int64
 	)
-	for n := 2; n <= last; n++ {
-		wg.Add(1)
-		go func(n int) {
-			defer wg.Done()
-			if err := fn(ctx, n); err != nil {
-				once.Do(func() { firstErr = err; cancel() })
+	next.Store(2)
+	for range min(pageWorkers, last-1) {
+		wg.Go(func() {
+			for {
+				n := int(next.Add(1) - 1)
+				if n > last {
+					return
+				}
+				err := ctx.Err()
+				if err == nil {
+					err = fn(ctx, n)
+				}
+				if err != nil {
+					once.Do(func() { firstErr = err; cancel() })
+					return
+				}
 			}
-		}(n)
+		})
 	}
 	wg.Wait()
 	return firstErr
